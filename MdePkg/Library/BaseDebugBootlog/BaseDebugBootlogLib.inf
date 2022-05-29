@@ -46,7 +46,6 @@
   PrintLib
   BaseLib
   DebugPrintErrorLevelLib
-  PerformanceLib
 
 [LibraryClasses.AARCH64]
   ArmGenericTimerCounterLib

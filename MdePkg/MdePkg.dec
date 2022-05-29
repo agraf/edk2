@@ -2309,7 +2309,7 @@
   #  BIT1-BIT6 are evaluated when BIT0 is set.<BR>
   # @Prompt Performance Measurement Property.
   # @Expression  0x80000002 | (gEfiMdePkgTokenSpaceGuid.PcdPerformanceLibraryPropertyMask & 0x80) == 0
-  gEfiMdePkgTokenSpaceGuid.PcdPerformanceLibraryPropertyMask|0|UINT8|0x00000009
+  gEfiMdePkgTokenSpaceGuid.PcdPerformanceLibraryPropertyMask|1|UINT8|0x00000009
 
   ## The mask is used to control PostCodeLib behavior.<BR><BR>
   #  BIT0 - Enable Post Code.<BR>

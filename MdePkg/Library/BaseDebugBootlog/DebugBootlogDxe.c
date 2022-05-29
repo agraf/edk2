@@ -11,7 +11,6 @@
 **/
 
 #include "BaseDebugBootlog.h"
-#include "Library/PerformanceLib.h"
 
 //
 // Cached pointer to the current bootlog structure
@@ -309,6 +308,8 @@ BaseDebugLibFindAndExpandBootlog (
   return Status;
 }
 
+#include <Library/UefiBootServicesTableLib.h>
+
 EFI_STATUS
 EFIAPI
 BaseDebugBootlogAppendInternal (
@@ -327,14 +328,12 @@ BaseDebugBootlogAppendInternal (
   Hdr.ErrorLevel = ErrorLevel;
   Hdr.Log.Ticks = Ticks;
 
-  PERF_START (NULL, String, "Bootlog", 0);
   CopyMem (((VOID *)Bootlog) + Bootlog->LastByte, &Hdr, sizeof(Hdr));
   Bootlog->LastByte += sizeof(Hdr);
   CopyMem (((VOID *)Bootlog) + Bootlog->LastByte, String, Length);
   Bootlog->LastByte += Length;
   *((CHAR8 *)Bootlog + Bootlog->LastByte) = '\0';
   Bootlog->LastByte += 1;
-  PERF_END (NULL, String, "Bootlog", 0);
 
   return EFI_SUCCESS;
 }
