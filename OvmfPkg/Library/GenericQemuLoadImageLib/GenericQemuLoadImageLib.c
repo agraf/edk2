@@ -278,8 +278,8 @@ QemuLoadKernelImage (
     if (CommandLine[CommandLineSize - 1] != '\0') {
       DEBUG ((
         DEBUG_ERROR,
-        "%a: kernel command line is not NUL-terminated\n",
-        __func__
+        "%a: kernel command line '%a' is not NUL-terminated\n",
+        __func__, CommandLine
         ));
       Status = EFI_PROTOCOL_ERROR;
       goto FreeCommandLine;

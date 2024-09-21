@@ -149,6 +149,8 @@ QemuLoadBlobFwUpdate (
   FIRMWARE_CONFIG_ITEM FwCfgItem;
   UINTN FwCfgSize;
 
+  DEBUG ((DEBUG_INFO, "XXX %a:%d\n", __func__, __LINE__));
+
   if (QemuFwCfgFindFile("etc/vmfwupdate-blob", &FwCfgItem, &FwCfgSize) != EFI_SUCCESS) {
     DEBUG ((DEBUG_ERROR, "Could not find vmfwupdate-blob!\n"));
     return EFI_NOT_FOUND;
@@ -181,7 +183,8 @@ QemuLoadBlobFwUpdate (
     default:
       DEBUG ((DEBUG_ERROR, "blob type %d cannot be processed!\n",
 	      blob->blob_type));
-      return EFI_UNSUPPORTED;
+      break;
+      //return EFI_UNSUPPORTED;
     }
   }
 
@@ -279,12 +282,15 @@ QemuLoadLegacyImage (
   UINTN                         SetupSize;
   OVMF_LOADED_X86_LINUX_KERNEL  *LoadedImage;
 
+  /* TODO: Execute conditionally on compile time variable */
+
   Status = QemuLoadBlobFwUpdate(ImageHandle);
   if (Status == EFI_SUCCESS) {
     return Status;
   } else {
-    DEBUG ((DEBUG_INFO, "Unable to load kernel from fwupd blobs, "
-	    "falling back to legacy.\n"));
+    DEBUG ((DEBUG_ERROR, "Unable to load kernel from fwupd blobs, "
+	    "stopping the machine.\n"));
+    /* TODO: CpuDeadLoop (); */
   }
 
   QemuFwCfgSelectItem (QemuFwCfgItemKernelSize);
