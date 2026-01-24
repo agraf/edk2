@@ -498,6 +498,13 @@ BuildGenericHob (
   BuildMemoryAllocationHob (PcdGet32 (PcdPayloadFdMemBase), PcdGet32 (PcdPayloadFdMemSize), EfiBootServicesData);
 
   PhysicalAddressBits = ArchGetPhysicalAddressBits ();
+  //
+  // Limit to 40 bits (1TB) to reduce page table size.
+  // Some CPUs report 46+ bits, causing 65000+ pages for page tables.
+  //
+  if (PhysicalAddressBits > 40) {
+    PhysicalAddressBits = 40;
+  }
   BuildCpuHob (PhysicalAddressBits, 16);
 
   //
@@ -535,9 +542,13 @@ _ModuleEntryPoint (
   SERIAL_PORT_INFO                    SerialPortInfo;
   UNIVERSAL_PAYLOAD_SERIAL_PORT_INFO  *UniversalSerialPort;
   EFI_HOB_HANDOFF_INFO_TABLE          *HobInfo;
+  VOID                                *OriginalHobList;
 
   Status = PcdSet64S (PcdBootloaderParameter, BootloaderParameter);
   ASSERT_EFI_ERROR (Status);
+
+  // Save original HOB list to copy ExtraData HOB later
+  OriginalHobList = (VOID *)BootloaderParameter;
 
   // Initialize floating point operating environment to be compliant with UEFI spec.
   InitializeFloatingPointUnits ();
@@ -594,6 +605,32 @@ _ModuleEntryPoint (
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "BuildHobFromBl Status = %r\n", Status));
     return Status;
+  }
+
+  //
+  // Copy ExtraData HOB from original bootloader HOB list if present.
+  // BuildHobFromBl creates a new HOB list, losing the original ExtraData.
+  //
+  if (OriginalHobList != NULL) {
+    EFI_HOB_GENERIC_HEADER       *OrigHob;
+    UNIVERSAL_PAYLOAD_EXTRA_DATA *OrigExtraData;
+    UNIVERSAL_PAYLOAD_EXTRA_DATA *NewExtraData;
+    UINTN                        ExtraDataSize;
+
+    for (OrigHob = OriginalHobList; !END_OF_HOB_LIST (OrigHob); OrigHob = GET_NEXT_HOB (OrigHob)) {
+      if ((GET_HOB_TYPE (OrigHob) == EFI_HOB_TYPE_GUID_EXTENSION) &&
+          CompareGuid (&((EFI_HOB_GUID_TYPE *)OrigHob)->Name, &gUniversalPayloadExtraDataGuid)) {
+        OrigExtraData = (UNIVERSAL_PAYLOAD_EXTRA_DATA *)GET_GUID_HOB_DATA (OrigHob);
+        ExtraDataSize = sizeof (UNIVERSAL_PAYLOAD_EXTRA_DATA) +
+                        OrigExtraData->Count * sizeof (UNIVERSAL_PAYLOAD_EXTRA_DATA_ENTRY);
+        NewExtraData = BuildGuidHob (&gUniversalPayloadExtraDataGuid, ExtraDataSize);
+        if (NewExtraData != NULL) {
+          CopyMem (NewExtraData, OrigExtraData, ExtraDataSize);
+          DEBUG ((DEBUG_INFO, "Copied ExtraData HOB with %d entries\n", OrigExtraData->Count));
+        }
+        break;
+      }
+    }
   }
 
   // Build other HOBs required by DXE
