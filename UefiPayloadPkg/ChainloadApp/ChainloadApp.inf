@@ -1,0 +1,52 @@
+## @file
+#  Chainload Application
+#
+#  Embeds a UniversalPayload binary and chainloads into it.
+#  The payload must be generated first using GenPayloadHdr.py to create
+#  EmbeddedPayload.h in the build directory before building this application.
+#
+#  Copyright (c) 2026, Amazon.com, Inc. or its affiliates. All Rights Reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = ChainloadApp
+  FILE_GUID                      = 8C1A6B71-0B6D-4F7D-A8F1-2E3C4D5E6F70
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = ChainloadEntry
+
+[Sources]
+  ChainloadApp.c
+
+[BuildOptions]
+  # Include build directory for generated EmbeddedPayload.h
+  GCC:*_*_*_CC_FLAGS = -include EmbeddedPayload.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  UefiPayloadPkg/UefiPayloadPkg.dec
+
+[LibraryClasses]
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+  BaseMemoryLib
+  MemoryAllocationLib
+  BaseLib
+
+[Guids]
+  gEfiAcpiTableGuid
+  gEfiAcpi10TableGuid
+  gEfiSmbiosTableGuid
+  gEfiSmbios3TableGuid
+  gUniversalPayloadSerialPortInfoGuid
+  gUniversalPayloadExtraDataGuid
+  gLoaderMemoryMapInfoGuid
+  gUefiSerialPortInfoGuid
+  gUniversalPayloadSmbiosTableGuid
+  gUniversalPayloadAcpiTableGuid
+  gUniversalPayloadPciRootBridgeInfoGuid

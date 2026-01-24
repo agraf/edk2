@@ -1335,3 +1335,12 @@
   }
 
 !endif
+
+#
+# Chainload Application - only built when BUILD_CHAINLOAD is defined
+# Use BuildChainloadEmbedded.sh to build with embedded payload
+#
+!ifdef BUILD_CHAINLOAD
+[Components.X64]
+  UefiPayloadPkg/ChainloadApp/ChainloadApp.inf
+!endif
