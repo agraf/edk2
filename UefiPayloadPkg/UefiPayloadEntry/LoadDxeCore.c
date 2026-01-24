@@ -260,15 +260,40 @@ LoadDxeCore (
   OUT PHYSICAL_ADDRESS  *DxeCoreEntryPoint
   )
 {
-  EFI_STATUS                  Status;
-  EFI_FIRMWARE_VOLUME_HEADER  *PayloadFv;
-  EFI_FIRMWARE_VOLUME_HEADER  *DxeCoreFv;
-  EFI_FFS_FILE_HEADER         *FileHeader;
-  VOID                        *PeCoffImage;
-  EFI_PHYSICAL_ADDRESS        ImageAddress;
-  UINT64                      ImageSize;
+  EFI_STATUS                       Status;
+  EFI_FIRMWARE_VOLUME_HEADER       *PayloadFv;
+  EFI_FIRMWARE_VOLUME_HEADER       *DxeCoreFv;
+  EFI_FFS_FILE_HEADER              *FileHeader;
+  VOID                             *PeCoffImage;
+  EFI_PHYSICAL_ADDRESS             ImageAddress;
+  UINT64                           ImageSize;
+  EFI_HOB_GENERIC_HEADER           *Hob;
+  UNIVERSAL_PAYLOAD_EXTRA_DATA     *ExtraData;
 
-  PayloadFv = (EFI_FIRMWARE_VOLUME_HEADER *)(UINTN)PcdGet32 (PcdPayloadFdMemBase);
+  PayloadFv = NULL;
+
+  //
+  // Try to get FV location from ExtraData HOB first
+  //
+  for (Hob = GetFirstGuidHob (&gUniversalPayloadExtraDataGuid);
+       Hob != NULL;
+       Hob = GetNextGuidHob (&gUniversalPayloadExtraDataGuid, GET_NEXT_HOB (Hob))) {
+    ExtraData = (UNIVERSAL_PAYLOAD_EXTRA_DATA *)GET_GUID_HOB_DATA (Hob);
+    if ((ExtraData->Count > 0) &&
+        (AsciiStrCmp (ExtraData->Entry[0].Identifier, "uefi_fv") == 0)) {
+      PayloadFv = (EFI_FIRMWARE_VOLUME_HEADER *)(UINTN)ExtraData->Entry[0].Base;
+      DEBUG ((DEBUG_INFO, "Found payload FV from ExtraData HOB at 0x%lx\n", ExtraData->Entry[0].Base));
+      break;
+    }
+  }
+
+  //
+  // Fall back to PCD if no ExtraData HOB
+  //
+  if (PayloadFv == NULL) {
+    PayloadFv = (EFI_FIRMWARE_VOLUME_HEADER *)(UINTN)PcdGet32 (PcdPayloadFdMemBase);
+    DEBUG ((DEBUG_INFO, "Using PCD payload FV at 0x%p\n", PayloadFv));
+  }
 
   //
   // DXE FV is inside Payload FV. Here find DXE FV from Payload FV
