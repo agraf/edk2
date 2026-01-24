@@ -208,6 +208,15 @@ PciHostBridgeGetRootBridges (
         // UNIVERSAL_PAYLOAD_PCI_ROOT_BRIDGES structure is used when Revision equals to UNIVERSAL_PAYLOAD_PCI_ROOT_BRIDGES_REVISION
         //
         PciRootBridgeInfo = (UNIVERSAL_PAYLOAD_PCI_ROOT_BRIDGES *)GET_GUID_HOB_DATA (GuidHob);
+        //
+        // If ResourceAssigned is TRUE but Count is 0, the bootloader wants us to
+        // scan for root bridges but preserve existing PCI configuration.
+        //
+        if ((PciRootBridgeInfo->ResourceAssigned) && (PciRootBridgeInfo->Count == 0)) {
+          DEBUG ((DEBUG_INFO, "PCI HOB: ResourceAssigned=TRUE, Count=0, disabling bus enumeration\n"));
+          PcdSetBoolS (PcdPciDisableBusEnumeration, TRUE);
+          return ScanForRootBridges (Count);
+        }
         if (PciRootBridgeInfo->Count <= (GET_GUID_HOB_DATA_SIZE (GuidHob) - sizeof (UNIVERSAL_PAYLOAD_PCI_ROOT_BRIDGES)) / sizeof (UNIVERSAL_PAYLOAD_PCI_ROOT_BRIDGE)) {
           return RetrieveRootBridgeInfoFromHob (PciRootBridgeInfo, Count);
         }
