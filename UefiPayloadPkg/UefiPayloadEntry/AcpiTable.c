@@ -146,7 +146,9 @@ BuildHobFromAcpi (
 
   NewAcpiBoardInfo = NULL;
   Status           = ParseAcpiInfo (AcpiTableBase, &AcpiBoardInfo);
-  ASSERT_EFI_ERROR (Status);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_WARN, "ParseAcpiInfo failed: %r\\n", Status));
+  }
   if (!EFI_ERROR (Status)) {
     NewAcpiBoardInfo = BuildGuidHob (&gUefiAcpiBoardInfoGuid, sizeof (ACPI_BOARD_INFO));
     ASSERT (NewAcpiBoardInfo != NULL);
