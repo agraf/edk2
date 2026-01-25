@@ -57,6 +57,12 @@ BlUpdateMemoryMap (
     ASSERT (Idx <= MAX_DESCRIPTORS);
   }
 
+  // Terminate the memory table
+  VirtualMemoryTable[Idx].PhysicalBase = 0;
+  VirtualMemoryTable[Idx].VirtualBase  = 0;
+  VirtualMemoryTable[Idx].Length       = 0;
+  VirtualMemoryTable[Idx].Attributes   = 0;
+
   Status = ArmConfigureMmu (VirtualMemoryTable, &TranslationTableBase, &TranslationTableSize);
   ASSERT_EFI_ERROR (Status);
 
