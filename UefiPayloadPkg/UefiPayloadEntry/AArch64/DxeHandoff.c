@@ -13,6 +13,7 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
 #include <Library/HobLib.h>
+#include <Library/ArmMmuLib.h>
 
 #include "UefiPayloadEntry.h"
 
@@ -35,8 +36,21 @@ HandOffToDxeCore (
   IN EFI_PEI_HOB_POINTERS  HobList
   )
 {
-  VOID  *BaseOfStack;
-  VOID  *TopOfStack;
+  VOID                          *BaseOfStack;
+  VOID                          *TopOfStack;
+  EFI_HOB_HANDOFF_INFO_TABLE    *HandoffHob;
+
+  //
+  // Clear XP (no-execute) for the entire payload memory region.
+  // The parent firmware's page tables mark memory as non-executable.
+  //
+  HandoffHob = (EFI_HOB_HANDOFF_INFO_TABLE *)HobList.Raw;
+  ArmSetMemoryAttributes (
+    HandoffHob->EfiMemoryBottom,
+    HandoffHob->EfiMemoryTop - HandoffHob->EfiMemoryBottom,
+    0,
+    EFI_MEMORY_XP
+    );
 
   //
   // Allocate 128KB for the Stack
