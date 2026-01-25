@@ -678,7 +678,7 @@
   # ARM General Interrupt Controller
   gArmTokenSpaceGuid.PcdGicDistributorBase|0x8000000
   gArmTokenSpaceGuid.PcdGicRedistributorsBase|0x80a0000
-  gArmTokenSpaceGuid.PcdGicInterruptInterfaceBase|0x8080000
+  gArmTokenSpaceGuid.PcdGicInterruptInterfaceBase|0x0
 
   # Enable NX memory protection for all non-code regions, including OEM and OS
   # reserved ones, with the exception of LoaderData regions, of which OS loaders
