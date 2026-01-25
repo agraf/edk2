@@ -14,10 +14,74 @@
 #include <Library/PcdLib.h>
 #include <Library/HobLib.h>
 #include <Library/ArmMmuLib.h>
+#include <Library/ArmLib.h>
 
 #include "UefiPayloadEntry.h"
 
-#define STACK_SIZE  0x20000
+#define STACK_SIZE       0x20000
+#define MAX_DESCRIPTORS  256
+
+STATIC ARM_MEMORY_REGION_DESCRIPTOR  VirtualMemoryTable[MAX_DESCRIPTORS];
+
+/**
+  Configure MMU based on HOB memory descriptors.
+**/
+STATIC
+EFI_STATUS
+ConfigureMmuFromHobs (
+  VOID
+  )
+{
+  EFI_PEI_HOB_POINTERS         Hob;
+  EFI_HOB_RESOURCE_DESCRIPTOR  *Resource;
+  VOID                         *TranslationTableBase;
+  UINTN                        TranslationTableSize;
+  UINTN                        Idx = 0;
+  UINT64                       MaxAddress = 0;
+
+  // First pass: find the maximum address
+  Hob.Raw = GetFirstHob (EFI_HOB_TYPE_RESOURCE_DESCRIPTOR);
+  while (Hob.Raw != NULL) {
+    Resource = (EFI_HOB_RESOURCE_DESCRIPTOR *)Hob.Raw;
+    UINT64 EndAddr = Resource->PhysicalStart + Resource->ResourceLength;
+    if (EndAddr > MaxAddress) {
+      MaxAddress = EndAddr;
+    }
+    Hob.Raw = GET_NEXT_HOB (Hob);
+    Hob.Raw = GetNextHob (EFI_HOB_TYPE_RESOURCE_DESCRIPTOR, Hob.Raw);
+  }
+
+  // Map all RAM as write-back cacheable (0 to MaxAddress)
+  // This is a simple approach that covers all memory including gaps
+  VirtualMemoryTable[Idx].PhysicalBase = 0;
+  VirtualMemoryTable[Idx].VirtualBase  = 0;
+  VirtualMemoryTable[Idx].Length       = ALIGN_VALUE (MaxAddress, SIZE_2MB);
+  VirtualMemoryTable[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_WRITE_BACK;
+  Idx++;
+
+  // Map device memory for MMIO (PCI, UART, etc.)
+  // QEMU virt has devices at 0x0900_0000 (UART) and higher
+  // Map 0x0000_0000 - 0x4000_0000 as device memory for peripherals
+  // But we already mapped 0-MaxAddress as WB, so we need to be careful
+  // Actually, let's just map the known device regions
+
+  // PL011 UART at 0x0900_0000
+  VirtualMemoryTable[Idx].PhysicalBase = 0x09000000;
+  VirtualMemoryTable[Idx].VirtualBase  = 0x09000000;
+  VirtualMemoryTable[Idx].Length       = SIZE_4KB;
+  VirtualMemoryTable[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_DEVICE;
+  Idx++;
+
+  // Terminate the table
+  VirtualMemoryTable[Idx].PhysicalBase = 0;
+  VirtualMemoryTable[Idx].VirtualBase  = 0;
+  VirtualMemoryTable[Idx].Length       = 0;
+  VirtualMemoryTable[Idx].Attributes   = 0;
+
+  DEBUG ((DEBUG_INFO, "ConfigureMmuFromHobs: MaxAddress=0x%lx, mapping %d regions\n", MaxAddress, Idx));
+
+  return ArmConfigureMmu (VirtualMemoryTable, &TranslationTableBase, &TranslationTableSize);
+}
 
 /**
    Transfers control to DxeCore.
@@ -39,6 +103,18 @@ HandOffToDxeCore (
   VOID                          *BaseOfStack;
   VOID                          *TopOfStack;
   EFI_HOB_HANDOFF_INFO_TABLE    *HandoffHob;
+  EFI_STATUS                    Status;
+
+  //
+  // Enable MMU if not already enabled
+  //
+  if (!ArmMmuEnabled ()) {
+    Status = ConfigureMmuFromHobs ();
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "HandOffToDxeCore: Failed to enable MMU: %r\n", Status));
+      CpuDeadLoop ();
+    }
+  }
 
   //
   // Clear XP (no-execute) for the entire payload memory region.

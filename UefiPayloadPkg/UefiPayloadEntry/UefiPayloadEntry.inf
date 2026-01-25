@@ -63,6 +63,7 @@
 
 [LibraryClasses.AARCH64]
   ArmMmuLib
+  ArmLib
 
 [Guids]
   gEfiMemoryTypeInformationGuid
