@@ -675,10 +675,10 @@
   # Size of the region used by UEFI in permanent memory (Reserved 64MB)
   gArmPlatformTokenSpaceGuid.PcdSystemMemoryUefiRegionSize|0x04000000
 
-  # ARM General Interrupt Controller
+  # ARM General Interrupt Controller (GICv2 for QEMU virt default)
   gArmTokenSpaceGuid.PcdGicDistributorBase|0x8000000
   gArmTokenSpaceGuid.PcdGicRedistributorsBase|0x80a0000
-  gArmTokenSpaceGuid.PcdGicInterruptInterfaceBase|0x0
+  gArmTokenSpaceGuid.PcdGicInterruptInterfaceBase|0x8010000
 
   # Enable NX memory protection for all non-code regions, including OEM and OS
   # reserved ones, with the exception of LoaderData regions, of which OS loaders
@@ -857,8 +857,8 @@
   # Timer IRQs
   gArmTokenSpaceGuid.PcdArmArchTimerSecIntrNum|29
   gArmTokenSpaceGuid.PcdArmArchTimerIntrNum|30
-  # Not used in QEMU platform
-  gArmTokenSpaceGuid.PcdArmArchTimerVirtIntrNum|0
+  # Virtual timer used when running at EL1 after chainload
+  gArmTokenSpaceGuid.PcdArmArchTimerVirtIntrNum|27
   gArmTokenSpaceGuid.PcdArmArchTimerHypIntrNum|26
   gArmTokenSpaceGuid.PcdArmArchTimerHypVirtIntrNum|0x0
 
@@ -1007,7 +1007,9 @@
 !endif
 
 
+!if "AARCH64" not in "$(ARCH)"
   MdeModulePkg/Universal/Metronome/Metronome.inf
+!endif
   MdeModulePkg/Universal/WatchdogTimerDxe/WatchdogTimer.inf
   MdeModulePkg/Core/RuntimeDxe/RuntimeDxe.inf
   MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf
@@ -1015,7 +1017,11 @@
 !if $(DISABLE_RESET_SYSTEM) == FALSE
   MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystemRuntimeDxe.inf
 !endif
+!if "AARCH64" in "$(ARCH)"
+  EmbeddedPkg/RealTimeClockRuntimeDxe/RealTimeClockRuntimeDxe.inf
+!else
   PcAtChipsetPkg/PcatRealTimeClockRuntimeDxe/PcatRealTimeClockRuntimeDxe.inf
+!endif
 !if $(EMU_VARIABLE_ENABLE) == TRUE
   MdeModulePkg/Universal/Variable/RuntimeDxe/VariableRuntimeDxe.inf
 !endif
@@ -1341,6 +1347,6 @@
 # Use BuildChainloadEmbedded.sh to build with embedded payload
 #
 !ifdef BUILD_CHAINLOAD
-[Components.X64]
+[Components.X64, Components.AARCH64]
   UefiPayloadPkg/ChainloadApp/ChainloadApp.inf
 !endif
