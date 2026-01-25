@@ -786,6 +786,20 @@ GicV3DxeInitialize (
 
   mGicRedistributorBase = GicGetCpuRedistributorBase (PcdGet64 (PcdGicRedistributorsBase));
 
+  //
+  // Wake up the redistributor if it's asleep. After ExitBootServices or a GIC
+  // reset, the redistributor may be in sleep mode (ProcessorSleep=1), which
+  // prevents interrupts from being delivered to the CPU interface.
+  //
+  RegValue = MmioRead32 (mGicRedistributorBase + ARM_GICR_WAKER);
+  if ((RegValue & ARM_GICR_WAKER_ProcessorSleep) != 0) {
+    MmioWrite32 (mGicRedistributorBase + ARM_GICR_WAKER, RegValue & ~ARM_GICR_WAKER_ProcessorSleep);
+    // Wait for ChildrenAsleep to become 0
+    while ((MmioRead32 (mGicRedistributorBase + ARM_GICR_WAKER) & ARM_GICR_WAKER_ChildrenAsleep) != 0) {
+      // Spin
+    }
+  }
+
   RegValue = ArmGicV3GetControlSystemRegisterEnable ();
   if ((RegValue & ICC_SRE_EL2_SRE) == 0) {
     ArmGicV3SetControlSystemRegisterEnable (RegValue | ICC_SRE_EL2_SRE);
