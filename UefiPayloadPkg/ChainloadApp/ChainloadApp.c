@@ -37,6 +37,9 @@ typedef struct {
 
 typedef VOID (EFIAPI *PAYLOAD_ENTRY)(UINTN HobList);
 
+// Architecture-specific payload entry (in X64/PayloadEntry.nasm or AArch64/PayloadEntry.S)
+VOID EFIAPI JumpToPayload (UINTN NewStack, UINTN HobList, UINTN EntryPoint);
+
 /**
   Find the entry point of a PE/COFF image.
   
@@ -181,7 +184,8 @@ BuildSimpleHobList (
   ResHob->ResourceType = EFI_RESOURCE_SYSTEM_MEMORY;
   ResHob->ResourceAttribute = EFI_RESOURCE_ATTRIBUTE_PRESENT |
                               EFI_RESOURCE_ATTRIBUTE_INITIALIZED |
-                              EFI_RESOURCE_ATTRIBUTE_TESTED;
+                              EFI_RESOURCE_ATTRIBUTE_TESTED |
+                              EFI_RESOURCE_ATTRIBUTE_WRITE_BACK_CACHEABLE;
   ResHob->PhysicalStart = MemoryBottom;
   ResHob->ResourceLength = MemoryTop - MemoryBottom;
   HobOffset += sizeof(EFI_HOB_RESOURCE_DESCRIPTOR);
@@ -201,7 +205,8 @@ BuildSimpleHobList (
       ResHob->ResourceType = EFI_RESOURCE_SYSTEM_MEMORY;
       ResHob->ResourceAttribute = EFI_RESOURCE_ATTRIBUTE_PRESENT |
                                   EFI_RESOURCE_ATTRIBUTE_INITIALIZED |
-                                  EFI_RESOURCE_ATTRIBUTE_TESTED;
+                                  EFI_RESOURCE_ATTRIBUTE_TESTED |
+                                  EFI_RESOURCE_ATTRIBUTE_WRITE_BACK_CACHEABLE;
       ResHob->PhysicalStart = Entry->PhysicalStart;
       ResHob->ResourceLength = EFI_PAGES_TO_SIZE(Entry->NumberOfPages);
       HobOffset += sizeof(EFI_HOB_RESOURCE_DESCRIPTOR);
@@ -365,8 +370,8 @@ BuildSimpleHobList (
   PciRootBridgesHob = (UNIVERSAL_PAYLOAD_PCI_ROOT_BRIDGES *)(GuidHob + 1);
   PciRootBridgesHob->Header.Revision = UNIVERSAL_PAYLOAD_PCI_ROOT_BRIDGES_REVISION;
   PciRootBridgesHob->Header.Length = sizeof(UNIVERSAL_PAYLOAD_PCI_ROOT_BRIDGES);
-  PciRootBridgesHob->ResourceAssigned = TRUE;  // PCI already configured by host UEFI
-  PciRootBridgesHob->Count = 0;  // Let payload scan for root bridges, but don't reallocate
+  PciRootBridgesHob->ResourceAssigned = FALSE;  // Let payload allocate PCI resources
+  PciRootBridgesHob->Count = 0;  // Let payload scan for root bridges
   HobOffset += GuidHobSize;
 
   // End of HOB list
@@ -532,17 +537,8 @@ ChainloadEntry (
 
   PayloadEntry = (PAYLOAD_ENTRY)(UINTN)(FvAddress + EntryPointOffset);
 
-  // Set up new stack in HOB area (current stack may be reclaimed by payload)
-  __asm__ volatile(
-    "mov %0, %%rsp\n"
-    "and $-16, %%rsp\n"
-    "sub $0x20, %%rsp\n"
-    "mov %1, %%rcx\n"
-    "call *%2\n"
-    :
-    : "r"((UINTN)HobList + 0x3F000), "r"((UINTN)HobList), "r"(PayloadEntry)
-    : "memory"
-  );
+  // Jump to payload with new stack (defined in arch-specific assembly)
+  JumpToPayload ((UINTN)HobList + 0x3F000, (UINTN)HobList, (UINTN)PayloadEntry);
 
   // Never reached
   CpuDeadLoop();

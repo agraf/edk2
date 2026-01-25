@@ -21,6 +21,12 @@
 [Sources]
   ChainloadApp.c
 
+[Sources.X64]
+  X64/PayloadEntry.nasm
+
+[Sources.AARCH64]
+  AArch64/PayloadEntry.S
+
 [BuildOptions]
   # Include build directory for generated EmbeddedPayload.h
   GCC:*_*_*_CC_FLAGS = -include EmbeddedPayload.h
@@ -29,6 +35,9 @@
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
   UefiPayloadPkg/UefiPayloadPkg.dec
+
+[Packages.AARCH64]
+  ArmPkg/ArmPkg.dec
 
 [LibraryClasses]
   UefiApplicationEntryPoint
