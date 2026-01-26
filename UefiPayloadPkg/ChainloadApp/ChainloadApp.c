@@ -264,9 +264,12 @@ BuildSimpleHobList (
   for (Index = 0; Index < MemoryMapSize / DescriptorSize; Index++) {
     Entry = (EFI_MEMORY_DESCRIPTOR *)((UINTN)MemoryMap + Index * DescriptorSize);
     
-    // Only create HOBs for usable memory, and limit to reasonable count
+    // Create HOBs for all RAM types, limit to reasonable count
     if ((Entry->Type == EfiConventionalMemory || Entry->Type == EfiBootServicesCode || 
-        Entry->Type == EfiBootServicesData) && ResourceHobCount < 32) {
+        Entry->Type == EfiBootServicesData || Entry->Type == EfiLoaderCode ||
+        Entry->Type == EfiLoaderData || Entry->Type == EfiRuntimeServicesCode ||
+        Entry->Type == EfiRuntimeServicesData || Entry->Type == EfiACPIReclaimMemory ||
+        Entry->Type == EfiACPIMemoryNVS) && ResourceHobCount < 64) {
       ResHob = (EFI_HOB_RESOURCE_DESCRIPTOR *)((UINTN)HobList + HobOffset);
       ResHob->Header.HobType = EFI_HOB_TYPE_RESOURCE_DESCRIPTOR;
       ResHob->Header.HobLength = sizeof(EFI_HOB_RESOURCE_DESCRIPTOR);
