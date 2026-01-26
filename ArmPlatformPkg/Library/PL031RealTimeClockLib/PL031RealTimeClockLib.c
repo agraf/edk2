@@ -333,7 +333,7 @@ LibRtcInitialize (
                   SIZE_4KB,
                   EFI_MEMORY_UC | EFI_MEMORY_RUNTIME | EFI_MEMORY_XP
                   );
-  if (EFI_ERROR (Status)) {
+  if (EFI_ERROR (Status) && (Status != EFI_ACCESS_DENIED)) {
     return Status;
   }
 
