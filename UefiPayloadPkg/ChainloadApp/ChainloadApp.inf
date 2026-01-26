@@ -29,7 +29,8 @@
 
 [BuildOptions]
   # Include build directory for generated EmbeddedPayload.h
-  GCC:*_*_*_CC_FLAGS = -include EmbeddedPayload.h
+  # The DEBUG directory is added to include path so the generated header takes precedence
+  GCC:*_*_*_CC_FLAGS = -I $(DEBUG_DIR) -include EmbeddedPayload.h
 
 [Packages]
   MdePkg/MdePkg.dec
