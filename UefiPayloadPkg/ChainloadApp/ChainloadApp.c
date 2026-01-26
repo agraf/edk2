@@ -9,6 +9,7 @@
 #include <Pi/PiDxeCis.h>
 #include <Library/UefiLib.h>
 #include <Library/UefiBootServicesTableLib.h>
+#include <Library/DxeServicesTableLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/BaseLib.h>
@@ -160,7 +161,9 @@ BuildSimpleHobList (
   IN UINTN MemoryMapSize,
   IN UINTN DescriptorSize,
   IN EFI_PHYSICAL_ADDRESS AcpiRsdp,
-  IN EFI_PHYSICAL_ADDRESS SmbiosTable
+  IN EFI_PHYSICAL_ADDRESS SmbiosTable,
+  IN EFI_GCD_MEMORY_SPACE_DESCRIPTOR *GcdMemoryMap,
+  IN UINTN GcdMemoryMapCount
   )
 {
   VOID *HobList;
@@ -275,6 +278,25 @@ BuildSimpleHobList (
                                   EFI_RESOURCE_ATTRIBUTE_WRITE_BACK_CACHEABLE;
       ResHob->PhysicalStart = Entry->PhysicalStart;
       ResHob->ResourceLength = EFI_PAGES_TO_SIZE(Entry->NumberOfPages);
+      HobOffset += sizeof(EFI_HOB_RESOURCE_DESCRIPTOR);
+      ResourceHobCount++;
+    }
+  }
+
+  // Create MMIO resource HOBs from GCD memory map (for AARCH64 MMU setup)
+  for (Index = 0; Index < GcdMemoryMapCount && ResourceHobCount < 64; Index++) {
+    if (GcdMemoryMap[Index].GcdMemoryType == EfiGcdMemoryTypeMemoryMappedIo &&
+        GcdMemoryMap[Index].Length > 0) {
+      ResHob = (EFI_HOB_RESOURCE_DESCRIPTOR *)((UINTN)HobList + HobOffset);
+      ResHob->Header.HobType = EFI_HOB_TYPE_RESOURCE_DESCRIPTOR;
+      ResHob->Header.HobLength = sizeof(EFI_HOB_RESOURCE_DESCRIPTOR);
+      ResHob->Header.Reserved = 0;
+      ResHob->ResourceType = EFI_RESOURCE_MEMORY_MAPPED_IO;
+      ResHob->ResourceAttribute = EFI_RESOURCE_ATTRIBUTE_PRESENT |
+                                  EFI_RESOURCE_ATTRIBUTE_INITIALIZED |
+                                  EFI_RESOURCE_ATTRIBUTE_UNCACHEABLE;
+      ResHob->PhysicalStart = GcdMemoryMap[Index].BaseAddress;
+      ResHob->ResourceLength = GcdMemoryMap[Index].Length;
       HobOffset += sizeof(EFI_HOB_RESOURCE_DESCRIPTOR);
       ResourceHobCount++;
     }
@@ -562,12 +584,25 @@ ChainloadEntry (
     return Status;
   }
 
+  // Get GCD memory space map for MMIO regions
+  EFI_GCD_MEMORY_SPACE_DESCRIPTOR *GcdMemoryMap = NULL;
+  UINTN GcdMemoryMapCount = 0;
+  Status = gDS->GetMemorySpaceMap (&GcdMemoryMapCount, &GcdMemoryMap);
+  if (EFI_ERROR (Status)) {
+    Print(L"GetMemorySpaceMap failed: %r (continuing without MMIO HOBs)\n", Status);
+    GcdMemoryMapCount = 0;
+  }
+
   Print(L"Building HOB list...\n");
-  HobList = BuildSimpleHobList (FvAddress, FvSize, MemoryMap, MemoryMapSize, DescriptorSize, AcpiRsdp, SmbiosTable);
+  HobList = BuildSimpleHobList (FvAddress, FvSize, MemoryMap, MemoryMapSize, DescriptorSize, AcpiRsdp, SmbiosTable, GcdMemoryMap, GcdMemoryMapCount);
   if (HobList == NULL) {
     Print(L"Failed to build HOB list\n");
     gBS->Stall(3000000);
     return EFI_OUT_OF_RESOURCES;
+  }
+
+  if (GcdMemoryMap != NULL) {
+    FreePool (GcdMemoryMap);
   }
 
   Print(L"HOB list at: 0x%lx\n", HobList);

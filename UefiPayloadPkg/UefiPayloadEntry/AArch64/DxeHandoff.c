@@ -37,61 +37,27 @@ ConfigureMmuFromHobs (
   VOID                         *TranslationTableBase;
   UINTN                        TranslationTableSize;
   UINTN                        Idx = 0;
-  UINT64                       MaxAddress = 0;
 
-  // First pass: find the maximum address
+  // Map each RAM and MMIO region from HOBs
   Hob.Raw = GetFirstHob (EFI_HOB_TYPE_RESOURCE_DESCRIPTOR);
-  while (Hob.Raw != NULL) {
+  while (Hob.Raw != NULL && Idx < MAX_DESCRIPTORS - 1) {
     Resource = (EFI_HOB_RESOURCE_DESCRIPTOR *)Hob.Raw;
-    UINT64 EndAddr = Resource->PhysicalStart + Resource->ResourceLength;
-    if (EndAddr > MaxAddress) {
-      MaxAddress = EndAddr;
+    if (Resource->ResourceType == EFI_RESOURCE_SYSTEM_MEMORY) {
+      VirtualMemoryTable[Idx].PhysicalBase = Resource->PhysicalStart;
+      VirtualMemoryTable[Idx].VirtualBase  = Resource->PhysicalStart;
+      VirtualMemoryTable[Idx].Length       = ALIGN_VALUE (Resource->ResourceLength, EFI_PAGE_SIZE);
+      VirtualMemoryTable[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_WRITE_BACK;
+      Idx++;
+    } else if (Resource->ResourceType == EFI_RESOURCE_MEMORY_MAPPED_IO) {
+      VirtualMemoryTable[Idx].PhysicalBase = Resource->PhysicalStart;
+      VirtualMemoryTable[Idx].VirtualBase  = Resource->PhysicalStart;
+      VirtualMemoryTable[Idx].Length       = ALIGN_VALUE (Resource->ResourceLength, EFI_PAGE_SIZE);
+      VirtualMemoryTable[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_DEVICE;
+      Idx++;
     }
     Hob.Raw = GET_NEXT_HOB (Hob);
     Hob.Raw = GetNextHob (EFI_HOB_TYPE_RESOURCE_DESCRIPTOR, Hob.Raw);
   }
-
-  // Map all RAM as write-back cacheable (0 to MaxAddress)
-  // This is a simple approach that covers all memory including gaps
-  VirtualMemoryTable[Idx].PhysicalBase = 0;
-  VirtualMemoryTable[Idx].VirtualBase  = 0;
-  VirtualMemoryTable[Idx].Length       = ALIGN_VALUE (MaxAddress, SIZE_2MB);
-  VirtualMemoryTable[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_WRITE_BACK;
-  Idx++;
-
-  // Map device memory for MMIO (PCI, UART, etc.)
-  // QEMU virt has devices at 0x0900_0000 (UART) and higher
-  // Map 0x0000_0000 - 0x4000_0000 as device memory for peripherals
-  // But we already mapped 0-MaxAddress as WB, so we need to be careful
-  // Actually, let's just map the known device regions
-
-  // PL011 UART at 0x0900_0000
-  VirtualMemoryTable[Idx].PhysicalBase = 0x09000000;
-  VirtualMemoryTable[Idx].VirtualBase  = 0x09000000;
-  VirtualMemoryTable[Idx].Length       = SIZE_4KB;
-  VirtualMemoryTable[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_DEVICE;
-  Idx++;
-
-  // PCIe ECAM at 0x40_1000_0000 (256MB for 256 buses)
-  VirtualMemoryTable[Idx].PhysicalBase = 0x4010000000ULL;
-  VirtualMemoryTable[Idx].VirtualBase  = 0x4010000000ULL;
-  VirtualMemoryTable[Idx].Length       = SIZE_256MB;
-  VirtualMemoryTable[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_DEVICE;
-  Idx++;
-
-  // PCIe MMIO32 at 0x1000_0000 - 0x3EFF_0000
-  VirtualMemoryTable[Idx].PhysicalBase = 0x10000000;
-  VirtualMemoryTable[Idx].VirtualBase  = 0x10000000;
-  VirtualMemoryTable[Idx].Length       = 0x2F000000;
-  VirtualMemoryTable[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_DEVICE;
-  Idx++;
-
-  // PCIe MMIO64 at 0x80_0000_0000
-  VirtualMemoryTable[Idx].PhysicalBase = 0x8000000000ULL;
-  VirtualMemoryTable[Idx].VirtualBase  = 0x8000000000ULL;
-  VirtualMemoryTable[Idx].Length       = 0x8000000000ULL;
-  VirtualMemoryTable[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_DEVICE;
-  Idx++;
 
   // Terminate the table
   VirtualMemoryTable[Idx].PhysicalBase = 0;
@@ -99,7 +65,7 @@ ConfigureMmuFromHobs (
   VirtualMemoryTable[Idx].Length       = 0;
   VirtualMemoryTable[Idx].Attributes   = 0;
 
-  DEBUG ((DEBUG_INFO, "ConfigureMmuFromHobs: MaxAddress=0x%lx, mapping %d regions\n", MaxAddress, Idx));
+  DEBUG ((DEBUG_INFO, "ConfigureMmuFromHobs: mapping %d regions\n", Idx));
 
   return ArmConfigureMmu (VirtualMemoryTable, &TranslationTableBase, &TranslationTableSize);
 }

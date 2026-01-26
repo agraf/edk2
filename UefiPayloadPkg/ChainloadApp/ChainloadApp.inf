@@ -42,6 +42,7 @@
 [LibraryClasses]
   UefiApplicationEntryPoint
   UefiBootServicesTableLib
+  DxeServicesTableLib
   UefiLib
   BaseMemoryLib
   MemoryAllocationLib
