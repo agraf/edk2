@@ -50,10 +50,11 @@
 #define E820_RESERVED   2
 #define E820_ACPI       3
 #define E820_NVS        4
-#define E820_UNUSABLE   5
-#define E820_DISABLED   6
-#define E820_PMEM       7
-#define E820_UNDEFINED  8
+#define E820_MMIO       5   // SBL uses type 5 for MMIO
+#define E820_UNUSABLE   6
+#define E820_DISABLED   7
+#define E820_PMEM       8
+#define E820_UNDEFINED  9
 
 /**
   Add a new HOB to the HOB List.

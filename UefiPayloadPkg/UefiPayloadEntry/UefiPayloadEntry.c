@@ -59,7 +59,12 @@ MemInfoCallbackMmio (
     return EFI_SUCCESS;
   }
 
-  if (MemoryMapEntry->Base == AcpiBoardInfo->PcieBaseAddress) {
+  //
+  // If bootloader explicitly marked this as MMIO, trust it
+  //
+  if (MemoryMapEntry->Type == E820_MMIO) {
+    Type = EFI_RESOURCE_MEMORY_MAPPED_IO;
+  } else if (MemoryMapEntry->Base == AcpiBoardInfo->PcieBaseAddress) {
     //
     // MMCONF is always MMIO
     //
@@ -492,7 +497,9 @@ BuildGenericHob (
   )
 {
   UINT8                        PhysicalAddressBits;
+#if defined (MDE_CPU_IA32) || defined (MDE_CPU_X64)
   EFI_RESOURCE_ATTRIBUTE_TYPE  ResourceAttribute;
+#endif
 
   // The UEFI payload FV
   BuildMemoryAllocationHob (PcdGet32 (PcdPayloadFdMemBase), PcdGet32 (PcdPayloadFdMemSize), EfiBootServicesData);
@@ -507,8 +514,9 @@ BuildGenericHob (
   }
   BuildCpuHob (PhysicalAddressBits, 16);
 
+#if defined (MDE_CPU_IA32) || defined (MDE_CPU_X64)
   //
-  // Report Local APIC range, cause sbl HOB to be NULL, comment now
+  // Report Local APIC range (x86-specific)
   //
   ResourceAttribute = (
                        EFI_RESOURCE_ATTRIBUTE_PRESENT |
@@ -518,6 +526,7 @@ BuildGenericHob (
                        );
   BuildResourceDescriptorHob (EFI_RESOURCE_MEMORY_MAPPED_IO, ResourceAttribute, 0xFEC80000, SIZE_512KB);
   BuildMemoryAllocationHob (0xFEC80000, SIZE_512KB, EfiMemoryMappedIO);
+#endif
 }
 
 /**
