@@ -45,10 +45,10 @@ typedef VOID (EFIAPI *PAYLOAD_ENTRY)(UINTN HobList);
 VOID EFIAPI JumpToPayload (UINTN NewStack, UINTN HobList, UINTN EntryPoint);
 
 /**
-  Find the entry point of a PE/COFF image.
+  Find the entry point of a PE/COFF image or FV.
   
-  @param ImageBase  Base address of the PE/COFF image
-  @return           Entry point RVA, or 0 if not found
+  @param ImageBase  Base address of the image
+  @return           Entry point offset, or (UINT32)-1 if not found
 **/
 UINT32
 FindPeEntryPoint (
@@ -59,6 +59,16 @@ FindPeEntryPoint (
   UINT32 PeHeaderOffset;
   UINT32 EntryPointRva;
   
+#if defined(MDE_CPU_AARCH64)
+  // AARCH64 FVs have a branch instruction at offset 0
+  // Check for ARM64 branch instruction (0x14xxxxxx)
+  UINT32 FirstWord = *(UINT32 *)Base;
+  if ((FirstWord & 0xFC000000) == 0x14000000) {
+    // It's a branch - the FV entry is at offset 0
+    return 0;
+  }
+#endif
+
   // Check for MZ signature
   if (Base[0] != 'M' || Base[1] != 'Z') {
     // Try to find MZ in first 4KB
@@ -69,19 +79,19 @@ FindPeEntryPoint (
       }
     }
     if (Base[0] != 'M' || Base[1] != 'Z') {
-      return 0;
+      return (UINT32)-1;
     }
   }
   
   // Get PE header offset
   PeHeaderOffset = *(UINT32 *)(Base + 0x3C);
   if (PeHeaderOffset > 0x1000) {
-    return 0;
+    return (UINT32)-1;
   }
   
   // Check PE signature
   if (Base[PeHeaderOffset] != 'P' || Base[PeHeaderOffset + 1] != 'E') {
-    return 0;
+    return (UINT32)-1;
   }
   
   // Get entry point RVA (offset 0x28 in COFF header)
@@ -244,6 +254,93 @@ BuildSimpleHobList (
   CpuHob->SizeOfIoSpace = 16;
   HobOffset += sizeof(EFI_HOB_CPU);
 
+  // Create SBL-format memory map HOB (gLoaderMemoryMapInfoGuid)
+  // Count memory entries first
+  UINTN MemEntryCount = 0;
+  for (Index = 0; Index < MemoryMapSize / DescriptorSize; Index++) {
+    Entry = (EFI_MEMORY_DESCRIPTOR *)((UINTN)MemoryMap + Index * DescriptorSize);
+    if (Entry->NumberOfPages > 0) {
+      MemEntryCount++;
+    }
+  }
+  // Add MMIO entries
+  for (Index = 0; Index < GcdMemoryMapCount; Index++) {
+    if (GcdMemoryMap[Index].GcdMemoryType == EfiGcdMemoryTypeMemoryMappedIo &&
+        GcdMemoryMap[Index].Length > 0) {
+      MemEntryCount++;
+    }
+  }
+  
+  // Build the SBL memory map HOB
+  UINTN MemMapHobSize = sizeof(EFI_HOB_GUID_TYPE) + sizeof(MEMORY_MAP_INFO) + 
+                        MemEntryCount * sizeof(MEMORY_MAP_ENTRY);
+  GuidHob = (EFI_HOB_GUID_TYPE *)((UINTN)HobList + HobOffset);
+  GuidHob->Header.HobType = EFI_HOB_TYPE_GUID_EXTENSION;
+  GuidHob->Header.HobLength = (UINT16)MemMapHobSize;
+  GuidHob->Header.Reserved = 0;
+  CopyGuid(&GuidHob->Name, &gLoaderMemoryMapInfoGuid);
+  
+  MEMORY_MAP_INFO *MemMapInfo = (MEMORY_MAP_INFO *)(GuidHob + 1);
+  MemMapInfo->Revision = 1;
+  MemMapInfo->Reserved0[0] = 0;
+  MemMapInfo->Reserved0[1] = 0;
+  MemMapInfo->Reserved0[2] = 0;
+  MemMapInfo->Count = (UINT32)MemEntryCount;
+  
+  UINTN EntryIdx = 0;
+  // Add RAM entries
+  for (Index = 0; Index < MemoryMapSize / DescriptorSize && EntryIdx < MemEntryCount; Index++) {
+    Entry = (EFI_MEMORY_DESCRIPTOR *)((UINTN)MemoryMap + Index * DescriptorSize);
+    if (Entry->NumberOfPages > 0) {
+      MemMapInfo->Entry[EntryIdx].Base = Entry->PhysicalStart;
+      MemMapInfo->Entry[EntryIdx].Size = EFI_PAGES_TO_SIZE(Entry->NumberOfPages);
+      // Map EFI memory types to SBL types (1=RAM, 2=Reserved, 3=ACPI, 4=NVS, 5=MMIO)
+      switch (Entry->Type) {
+        case EfiConventionalMemory:
+        case EfiBootServicesCode:
+        case EfiBootServicesData:
+        case EfiLoaderCode:
+        case EfiLoaderData:
+          MemMapInfo->Entry[EntryIdx].Type = 1;  // RAM
+          break;
+        case EfiRuntimeServicesCode:
+        case EfiRuntimeServicesData:
+        case EfiReservedMemoryType:
+          MemMapInfo->Entry[EntryIdx].Type = 2;  // Reserved
+          break;
+        case EfiACPIReclaimMemory:
+          MemMapInfo->Entry[EntryIdx].Type = 3;  // ACPI
+          break;
+        case EfiACPIMemoryNVS:
+          MemMapInfo->Entry[EntryIdx].Type = 4;  // NVS
+          break;
+        case EfiMemoryMappedIO:
+        case EfiMemoryMappedIOPortSpace:
+          MemMapInfo->Entry[EntryIdx].Type = 5;  // MMIO
+          break;
+        default:
+          MemMapInfo->Entry[EntryIdx].Type = 2;  // Reserved
+          break;
+      }
+      MemMapInfo->Entry[EntryIdx].Flag = 0;
+      ZeroMem(MemMapInfo->Entry[EntryIdx].Reserved, 6);
+      EntryIdx++;
+    }
+  }
+  // Add MMIO entries from GCD
+  for (Index = 0; Index < GcdMemoryMapCount && EntryIdx < MemEntryCount; Index++) {
+    if (GcdMemoryMap[Index].GcdMemoryType == EfiGcdMemoryTypeMemoryMappedIo &&
+        GcdMemoryMap[Index].Length > 0) {
+      MemMapInfo->Entry[EntryIdx].Base = GcdMemoryMap[Index].BaseAddress;
+      MemMapInfo->Entry[EntryIdx].Size = GcdMemoryMap[Index].Length;
+      MemMapInfo->Entry[EntryIdx].Type = 5;  // MMIO
+      MemMapInfo->Entry[EntryIdx].Flag = 0;
+      ZeroMem(MemMapInfo->Entry[EntryIdx].Reserved, 6);
+      EntryIdx++;
+    }
+  }
+  HobOffset += MemMapHobSize;
+
   // Add a large resource descriptor covering the entire memory range
   // This ensures FindResourceDescriptorByRange succeeds
   ResHob = (EFI_HOB_RESOURCE_DESCRIPTOR *)((UINTN)HobList + HobOffset);
@@ -364,55 +461,6 @@ BuildSimpleHobList (
   CopyMem(ExtraData->Entry[0].Identifier, "uefi_fv", 8);
   ExtraData->Entry[0].Base = FvBase;  // FV starts at beginning of FD
   ExtraData->Entry[0].Size = FvSize;
-  HobOffset += GuidHobSize;
-
-  // SBL Memory Map Info GUID HOB (for non-Universal builds)
-  MEMORY_MAP_INFO *MemMapInfo;
-  MEMORY_MAP_ENTRY *MemEntry;
-  UINTN MemEntryCount = 0;
-  
-  // Count memory entries
-  for (Index = 0; Index < MemoryMapSize / DescriptorSize && MemEntryCount < 32; Index++) {
-    Entry = (EFI_MEMORY_DESCRIPTOR *)((UINTN)MemoryMap + Index * DescriptorSize);
-    if (Entry->Type == EfiConventionalMemory || Entry->Type == EfiBootServicesCode || 
-        Entry->Type == EfiBootServicesData || Entry->Type == EfiACPIReclaimMemory ||
-        Entry->Type == EfiACPIMemoryNVS || Entry->Type == EfiReservedMemoryType) {
-      MemEntryCount++;
-    }
-  }
-  
-  GuidHobSize = sizeof(EFI_HOB_GUID_TYPE) + sizeof(MEMORY_MAP_INFO) + MemEntryCount * sizeof(MEMORY_MAP_ENTRY);
-  GuidHob = (EFI_HOB_GUID_TYPE *)((UINTN)HobList + HobOffset);
-  GuidHob->Header.HobType = EFI_HOB_TYPE_GUID_EXTENSION;
-  GuidHob->Header.HobLength = (UINT16)GuidHobSize;
-  GuidHob->Header.Reserved = 0;
-  CopyGuid(&GuidHob->Name, &gLoaderMemoryMapInfoGuid);
-  
-  MemMapInfo = (MEMORY_MAP_INFO *)(GuidHob + 1);
-  MemMapInfo->Revision = 1;
-  MemMapInfo->Reserved0[0] = 0;
-  MemMapInfo->Reserved0[1] = 0;
-  MemMapInfo->Reserved0[2] = 0;
-  MemMapInfo->Count = MemEntryCount;
-  
-  // Fill memory map entries
-  UINTN EntryIdx = 0;
-  for (Index = 0; Index < MemoryMapSize / DescriptorSize && EntryIdx < MemEntryCount; Index++) {
-    Entry = (EFI_MEMORY_DESCRIPTOR *)((UINTN)MemoryMap + Index * DescriptorSize);
-    if (Entry->Type == EfiConventionalMemory || Entry->Type == EfiBootServicesCode || 
-        Entry->Type == EfiBootServicesData || Entry->Type == EfiACPIReclaimMemory ||
-        Entry->Type == EfiACPIMemoryNVS || Entry->Type == EfiReservedMemoryType) {
-      MemEntry = &MemMapInfo->Entry[EntryIdx];
-      MemEntry->Base = Entry->PhysicalStart;
-      MemEntry->Size = EFI_PAGES_TO_SIZE(Entry->NumberOfPages);
-      MemEntry->Type = (Entry->Type == EfiConventionalMemory) ? 1 : 
-                       (Entry->Type == EfiACPIReclaimMemory) ? 3 :
-                       (Entry->Type == EfiACPIMemoryNVS) ? 4 : 2;
-      MemEntry->Flag = 0;
-      ZeroMem(MemEntry->Reserved, 6);
-      EntryIdx++;
-    }
-  }
   HobOffset += GuidHobSize;
 
   // SMBIOS Table GUID HOB
@@ -573,6 +621,8 @@ ChainloadEntry (
 
   Print(L"Copying payload to 0x%lx\n", FvAddress);
   CopyMem ((VOID *)(UINTN)FvAddress, (VOID *)mPayloadData, FvSize);
+  Print(L"First word after copy: 0x%08x (expected 0x%08x)\n", 
+        *(UINT32 *)(UINTN)FvAddress, *(UINT32 *)mPayloadData);
 
   Print(L"Getting memory map...\n");
   MemoryMapSize = 0;
@@ -594,6 +644,14 @@ ChainloadEntry (
   if (EFI_ERROR (Status)) {
     Print(L"GetMemorySpaceMap failed: %r (continuing without MMIO HOBs)\n", Status);
     GcdMemoryMapCount = 0;
+  } else {
+    UINTN MmioCount = 0;
+    for (UINTN i = 0; i < GcdMemoryMapCount; i++) {
+      if (GcdMemoryMap[i].GcdMemoryType == EfiGcdMemoryTypeMemoryMappedIo) {
+        MmioCount++;
+      }
+    }
+    Print(L"GCD map: %d entries, %d MMIO\n", GcdMemoryMapCount, MmioCount);
   }
 
   Print(L"Building HOB list...\n");
@@ -611,8 +669,9 @@ ChainloadEntry (
   Print(L"HOB list at: 0x%lx\n", HobList);
 
   // Find entry point dynamically before ExitBootServices
+  Print(L"First word of payload: 0x%08x\n", *(UINT32 *)(UINTN)FvAddress);
   UINT32 EntryPointOffset = FindPeEntryPoint ((VOID *)(UINTN)FvAddress);
-  if (EntryPointOffset == 0) {
+  if (EntryPointOffset == (UINT32)-1) {
     Print(L"Failed to find payload entry point!\n");
     gBS->Stall(3000000);
     return EFI_NOT_FOUND;
