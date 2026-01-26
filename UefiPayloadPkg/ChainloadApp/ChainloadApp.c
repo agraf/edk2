@@ -22,6 +22,9 @@
 #include <UniversalPayload/PciRootBridges.h>
 #include <Guid/MemoryMapInfoGuid.h>
 #include <Guid/SerialPortInfoGuid.h>
+#include <Guid/AcpiBoardInfoGuid.h>
+#include <IndustryStandard/Acpi.h>
+#include <IndustryStandard/MemoryMappedConfigurationSpaceAccessTable.h>
 
 // EmbeddedPayload.h is included via -include flag from build directory
 
@@ -84,6 +87,69 @@ FindPeEntryPoint (
   EntryPointRva = *(UINT32 *)(Base + PeHeaderOffset + 0x28);
   
   return (UINT32)((UINTN)Base - (UINTN)ImageBase) + EntryPointRva;
+}
+
+/**
+  Find MCFG table and extract PCIe ECAM base address.
+  
+  @param[in]  Rsdp       ACPI RSDP pointer
+  @param[out] EcamBase   PCIe ECAM base address
+  @param[out] EcamSize   PCIe ECAM size (optional, can be NULL)
+  
+  @retval TRUE   MCFG found and ECAM base extracted
+  @retval FALSE  MCFG not found
+**/
+BOOLEAN
+FindPcieEcamBase (
+  IN  EFI_PHYSICAL_ADDRESS  Rsdp,
+  OUT UINT64                *EcamBase,
+  OUT UINT64                *EcamSize  OPTIONAL
+  )
+{
+  EFI_ACPI_DESCRIPTION_HEADER                                    *Xsdt;
+  EFI_ACPI_MEMORY_MAPPED_CONFIGURATION_BASE_ADDRESS_TABLE_HEADER *Mcfg;
+  EFI_ACPI_MEMORY_MAPPED_ENHANCED_CONFIGURATION_SPACE_BASE_ADDRESS_ALLOCATION_STRUCTURE *McfgEntry;
+  EFI_ACPI_2_0_ROOT_SYSTEM_DESCRIPTION_POINTER                   *RsdpPtr;
+  UINT64                                                         *TablePtr;
+  UINTN                                                          EntryCount;
+  UINTN                                                          Index;
+
+  if (Rsdp == 0 || EcamBase == NULL) {
+    return FALSE;
+  }
+
+  RsdpPtr = (EFI_ACPI_2_0_ROOT_SYSTEM_DESCRIPTION_POINTER *)(UINTN)Rsdp;
+  
+  // Get XSDT (prefer XSDT over RSDT for 64-bit addresses)
+  if (RsdpPtr->Revision >= 2 && RsdpPtr->XsdtAddress != 0) {
+    Xsdt = (EFI_ACPI_DESCRIPTION_HEADER *)(UINTN)RsdpPtr->XsdtAddress;
+  } else {
+    // Fall back to RSDT - but RSDT uses 32-bit pointers
+    return FALSE;
+  }
+
+  // Search XSDT for MCFG table
+  EntryCount = (Xsdt->Length - sizeof(EFI_ACPI_DESCRIPTION_HEADER)) / sizeof(UINT64);
+  TablePtr = (UINT64 *)((UINTN)Xsdt + sizeof(EFI_ACPI_DESCRIPTION_HEADER));
+
+  for (Index = 0; Index < EntryCount; Index++) {
+    EFI_ACPI_DESCRIPTION_HEADER *Table = (EFI_ACPI_DESCRIPTION_HEADER *)(UINTN)TablePtr[Index];
+    if (Table->Signature == EFI_ACPI_2_0_MEMORY_MAPPED_CONFIGURATION_BASE_ADDRESS_TABLE_SIGNATURE) {
+      Mcfg = (EFI_ACPI_MEMORY_MAPPED_CONFIGURATION_BASE_ADDRESS_TABLE_HEADER *)Table;
+      // First allocation structure follows the header
+      McfgEntry = (EFI_ACPI_MEMORY_MAPPED_ENHANCED_CONFIGURATION_SPACE_BASE_ADDRESS_ALLOCATION_STRUCTURE *)
+                  ((UINTN)Mcfg + sizeof(EFI_ACPI_MEMORY_MAPPED_CONFIGURATION_BASE_ADDRESS_TABLE_HEADER));
+      
+      *EcamBase = McfgEntry->BaseAddress;
+      if (EcamSize != NULL) {
+        // Size = (EndBus - StartBus + 1) * 256 functions * 4KB per function
+        *EcamSize = ((UINT64)(McfgEntry->EndBusNumber - McfgEntry->StartBusNumber + 1)) << 20;
+      }
+      return TRUE;
+    }
+  }
+
+  return FALSE;
 }
 
 VOID *
@@ -356,6 +422,27 @@ BuildSimpleHobList (
   AcpiHob->Rsdp = AcpiRsdp;
   HobOffset += GuidHobSize;
 
+  // ACPI Board Info HOB - provides PCIe ECAM base for PCI config space access
+  UINT64 EcamBase = 0;
+  UINT64 EcamSize = 0;
+  if (FindPcieEcamBase(AcpiRsdp, &EcamBase, &EcamSize)) {
+    ACPI_BOARD_INFO *BoardInfo;
+    GuidHobSize = sizeof(EFI_HOB_GUID_TYPE) + sizeof(ACPI_BOARD_INFO);
+    
+    GuidHob = (EFI_HOB_GUID_TYPE *)((UINTN)HobList + HobOffset);
+    GuidHob->Header.HobType = EFI_HOB_TYPE_GUID_EXTENSION;
+    GuidHob->Header.HobLength = (UINT16)GuidHobSize;
+    GuidHob->Header.Reserved = 0;
+    CopyGuid(&GuidHob->Name, &gUefiAcpiBoardInfoGuid);
+    
+    BoardInfo = (ACPI_BOARD_INFO *)(GuidHob + 1);
+    ZeroMem(BoardInfo, sizeof(ACPI_BOARD_INFO));
+    BoardInfo->Revision = 1;
+    BoardInfo->PcieBaseAddress = EcamBase;
+    BoardInfo->PcieBaseSize = EcamSize;
+    HobOffset += GuidHobSize;
+  }
+
   // PCI Root Bridges HOB - signals that PCI resources are already assigned
   // This tells the payload to preserve existing BAR mappings, bridge windows, and bus master bits
   UNIVERSAL_PAYLOAD_PCI_ROOT_BRIDGES *PciRootBridgesHob;
@@ -370,7 +457,7 @@ BuildSimpleHobList (
   PciRootBridgesHob = (UNIVERSAL_PAYLOAD_PCI_ROOT_BRIDGES *)(GuidHob + 1);
   PciRootBridgesHob->Header.Revision = UNIVERSAL_PAYLOAD_PCI_ROOT_BRIDGES_REVISION;
   PciRootBridgesHob->Header.Length = sizeof(UNIVERSAL_PAYLOAD_PCI_ROOT_BRIDGES);
-  PciRootBridgesHob->ResourceAssigned = FALSE;  // Let payload allocate PCI resources
+  PciRootBridgesHob->ResourceAssigned = TRUE;  // Let payload allocate PCI resources
   PciRootBridgesHob->Count = 0;  // Let payload scan for root bridges
   HobOffset += GuidHobSize;
 

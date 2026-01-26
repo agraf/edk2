@@ -147,13 +147,14 @@ RetrieveSegmentInfoFromHob (
   mPciSegments = (PCI_SEGMENT_INFO *)AllocatePool (sizeof (PCI_SEGMENT_INFO));
   ASSERT (mPciSegments != NULL);
   GuidHob = GetFirstGuidHob (&gUefiAcpiBoardInfoGuid);
-  ASSERT (GuidHob != NULL);
+  DEBUG ((DEBUG_INFO, "RetrieveSegmentInfoFromHob: GuidHob = %p\n", GuidHob));
   if (GuidHob != NULL) {
     AcpiBoardInfo                = (ACPI_BOARD_INFO *)GET_GUID_HOB_DATA (GuidHob);
     mPciSegments->SegmentNumber  = 0;
     mPciSegments->BaseAddress    = AcpiBoardInfo->PcieBaseAddress;
     mPciSegments->StartBusNumber = 0;
     mPciSegments->EndBusNumber   = 0xFF;
+    DEBUG ((DEBUG_INFO, "RetrieveSegmentInfoFromHob: ECAM Base = 0x%lx\n", mPciSegments->BaseAddress));
   }
 }
 
