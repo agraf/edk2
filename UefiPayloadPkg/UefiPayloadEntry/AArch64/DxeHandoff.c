@@ -72,6 +72,27 @@ ConfigureMmuFromHobs (
   VirtualMemoryTable[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_DEVICE;
   Idx++;
 
+  // PCIe ECAM at 0x40_1000_0000 (256MB for 256 buses)
+  VirtualMemoryTable[Idx].PhysicalBase = 0x4010000000ULL;
+  VirtualMemoryTable[Idx].VirtualBase  = 0x4010000000ULL;
+  VirtualMemoryTable[Idx].Length       = SIZE_256MB;
+  VirtualMemoryTable[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_DEVICE;
+  Idx++;
+
+  // PCIe MMIO32 at 0x1000_0000 - 0x3EFF_0000
+  VirtualMemoryTable[Idx].PhysicalBase = 0x10000000;
+  VirtualMemoryTable[Idx].VirtualBase  = 0x10000000;
+  VirtualMemoryTable[Idx].Length       = 0x2F000000;
+  VirtualMemoryTable[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_DEVICE;
+  Idx++;
+
+  // PCIe MMIO64 at 0x80_0000_0000
+  VirtualMemoryTable[Idx].PhysicalBase = 0x8000000000ULL;
+  VirtualMemoryTable[Idx].VirtualBase  = 0x8000000000ULL;
+  VirtualMemoryTable[Idx].Length       = 0x8000000000ULL;
+  VirtualMemoryTable[Idx].Attributes   = ARM_MEMORY_REGION_ATTRIBUTE_DEVICE;
+  Idx++;
+
   // Terminate the table
   VirtualMemoryTable[Idx].PhysicalBase = 0;
   VirtualMemoryTable[Idx].VirtualBase  = 0;
