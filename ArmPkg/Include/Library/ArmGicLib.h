@@ -131,6 +131,11 @@
 #define ARM_GICR_TYPER_GET_AFFINITY(TypeReg)  (((TypeReg) & \
                                                 ARM_GICR_TYPER_AFFINITY) >> 32)
 
+// GIC Redistributor WAKER register
+#define ARM_GICR_WAKER                    0x0014          // Redistributor Wake Register
+#define ARM_GICR_WAKER_ProcessorSleep     (1 << 1)        // Processor is sleeping
+#define ARM_GICR_WAKER_ChildrenAsleep     (1 << 2)        // All children are asleep
+
 // GIC SGI & PPI Redistributor frame
 #define ARM_GICR_ISENABLER  0x0100      // Interrupt Set-Enable Registers
 #define ARM_GICR_ICENABLER  0x0180      // Interrupt Clear-Enable Registers
