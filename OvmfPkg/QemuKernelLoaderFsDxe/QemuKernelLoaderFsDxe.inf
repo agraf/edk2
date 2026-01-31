@@ -17,6 +17,7 @@
   ENTRY_POINT                    = QemuKernelLoaderFsDxeEntrypoint
 
 [Sources]
+  ../EifLoaderDxe/EifLoader.c
   QemuKernelLoaderFsDxe.c
 
 [Packages]
@@ -48,6 +49,7 @@
   gEfiDevicePathProtocolGuid                ## PRODUCES
   gEfiLoadFile2ProtocolGuid                 ## PRODUCES
   gEfiSimpleFileSystemProtocolGuid          ## PRODUCES
+  gEfiPciIoProtocolGuid
 
 [Depex]
   gEfiRealTimeClockArchProtocolGuid

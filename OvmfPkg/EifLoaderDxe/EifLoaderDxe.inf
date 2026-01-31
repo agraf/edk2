@@ -1,0 +1,37 @@
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = EifLoaderDxe
+  FILE_GUID                      = 8c1a6b71-0c4b-4497-aaad-07404edf142c
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = EifLoaderEntryPoint
+
+[Sources]
+  EifLoader.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  OvmfPkg/OvmfPkg.dec
+
+[LibraryClasses]
+  UefiDriverEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+  DebugLib
+  MemoryAllocationLib
+  BaseMemoryLib
+  QemuFwCfgLib
+  BaseLib
+  DevicePathLib
+
+[Protocols]
+  gEfiLoadedImageProtocolGuid
+  gEfiLoadFile2ProtocolGuid
+  gEfiPciIoProtocolGuid
+
+[Guids]
+  gLinuxEfiInitrdMediaGuid
+
+[Depex]
+  gEfiPciRootBridgeIoProtocolGuid

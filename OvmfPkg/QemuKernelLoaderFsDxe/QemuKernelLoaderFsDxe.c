@@ -1065,6 +1065,21 @@ QemuKernelFetchBlob (
     ChunkData += BlobItems->FwCfgItem[Idx].Size;
   }
 
+
+  // Check for EIF magic
+  if (StrCmp (Blob->Name, L"kernel") == 0 && Blob->Size >= 4) {
+    if (Blob->Data[0] == 0x2E && Blob->Data[1] == 0x65 &&
+        Blob->Data[2] == 0x69 && Blob->Data[3] == 0x66) {
+      DEBUG ((DEBUG_ERROR, "QemuKernelFetchBlob: EIF detected! Calling EIF loader\n"));
+      extern EFI_STATUS EFIAPI EifLoaderProcess(VOID *EifData, UINTN EifSize);
+      Status = EifLoaderProcess(Blob->Data, Blob->Size);
+      if (!EFI_ERROR(Status)) {
+        FreePool(Blob->Data);
+        FreePool(Blob);
+        return EFI_SUCCESS;
+      }
+    }
+  }
   Blob->Next   = mKernelBlobs;
   mKernelBlobs = Blob;
   mKernelBlobCount++;

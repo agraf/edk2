@@ -1001,6 +1001,11 @@
   OvmfPkg/SmbiosPlatformDxe/SmbiosPlatformDxe.inf
 
   #
+  # EIF Loader
+  #
+  OvmfPkg/EifLoaderDxe/EifLoaderDxe.inf
+
+  #
   # ACPI Support
   #
   MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf
