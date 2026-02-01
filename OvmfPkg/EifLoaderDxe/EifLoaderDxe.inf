@@ -12,23 +12,28 @@
 [Packages]
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
+  CryptoPkg/CryptoPkg.dec
   OvmfPkg/OvmfPkg.dec
 
 [LibraryClasses]
   UefiDriverEntryPoint
   UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
   UefiLib
   DebugLib
   MemoryAllocationLib
   BaseMemoryLib
   QemuFwCfgLib
   BaseLib
+  BaseCryptLib
   DevicePathLib
+  VirtioLib
 
 [Protocols]
   gEfiLoadedImageProtocolGuid
   gEfiLoadFile2ProtocolGuid
   gEfiPciIoProtocolGuid
+  gVirtioDeviceProtocolGuid
 
 [Guids]
   gLinuxEfiInitrdMediaGuid

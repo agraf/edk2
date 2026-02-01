@@ -23,9 +23,11 @@
 [Packages]
   MdeModulePkg/MdeModulePkg.dec
   MdePkg/MdePkg.dec
+  CryptoPkg/CryptoPkg.dec
   OvmfPkg/OvmfPkg.dec
 
 [LibraryClasses]
+  BaseCryptLib
   BaseLib
   BaseMemoryLib
   DebugLib
@@ -37,6 +39,7 @@
   UefiBootServicesTableLib
   UefiDriverEntryPoint
   UefiRuntimeServicesTableLib
+  VirtioLib
 
 [Guids]
   gEfiFileInfoGuid
@@ -50,6 +53,7 @@
   gEfiLoadFile2ProtocolGuid                 ## PRODUCES
   gEfiSimpleFileSystemProtocolGuid          ## PRODUCES
   gEfiPciIoProtocolGuid
+  gVirtioDeviceProtocolGuid
 
 [Depex]
   gEfiRealTimeClockArchProtocolGuid
