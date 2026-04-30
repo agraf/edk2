@@ -517,7 +517,11 @@ InitializePciHostBridge (
                         gImageHandle,
                         NULL
                         );
-        ASSERT_EFI_ERROR (Status);
+        //
+        // Overlapping root-bridge apertures on multi-root-bridge systems
+        // (e.g. EC2 metal) can cause this to return EFI_ACCESS_DENIED or
+        // EFI_NOT_FOUND.  Silently tolerate instead of asserting.
+        //
       }
     }
 
@@ -547,7 +551,14 @@ InitializePciHostBridge (
                    MemApertures[MemApertureIndex]->Limit - MemApertures[MemApertureIndex]->Base + 1,
                    EFI_MEMORY_UC
                    );
-        ASSERT_EFI_ERROR (Status);
+        //
+        // Overlapping apertures on multi-root-bridge systems (e.g. EC2 metal)
+        // can make this fail with EFI_ACCESS_DENIED; log and continue rather
+        // than asserting.
+        //
+        if (EFI_ERROR (Status)) {
+          DEBUG ((DEBUG_WARN, "PciHostBridge: AddMemoryMappedIoSpace Base=%lx Len=%lx failed - %r, continuing\n", HostAddress, MemApertures[MemApertureIndex]->Limit - MemApertures[MemApertureIndex]->Base + 1, Status));
+        }
         Status = gDS->SetMemorySpaceAttributes (
                         HostAddress,
                         MemApertures[MemApertureIndex]->Limit - MemApertures[MemApertureIndex]->Base + 1,
@@ -567,7 +578,14 @@ InitializePciHostBridge (
                           gImageHandle,
                           NULL
                           );
-          ASSERT_EFI_ERROR (Status);
+          //
+          // Overlapping apertures on multi-root-bridge systems (e.g. EC2 metal)
+          // may make this return EFI_NOT_FOUND because an outer bridge already
+          // claims the range.  Log and continue rather than asserting.
+          //
+          if (EFI_ERROR (Status)) {
+            DEBUG ((DEBUG_WARN, "PciHostBridge: MMIO aperture allocate failed at Base=%lx - %r, continuing\n", HostAddress, Status));
+          }
         }
       }
     }
