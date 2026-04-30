@@ -1,0 +1,27 @@
+## @file
+#  HelloPayload - UEFI application that prints Hello world 10x on serial.
+#
+#  Copyright (c) 2026, Amazon.com, Inc. or its affiliates. All Rights Reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = HelloPayload
+  FILE_GUID                      = 4F3E2D1C-0B9A-4E7F-90C1-A2B3C4D5E6F7
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = UefiMain
+
+[Sources]
+  HelloPayload.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+  BaseLib
+  IoLib

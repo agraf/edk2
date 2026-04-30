@@ -1357,3 +1357,6 @@
 [Components.X64, Components.AARCH64]
   UefiPayloadPkg/ChainloadApp/ChainloadApp.inf
 !endif
+
+[Components.X64]
+  UefiPayloadPkg/HelloPayload/HelloPayload.inf
