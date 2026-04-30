@@ -66,9 +66,14 @@ MemInfoCallbackMmio (
     Type = EFI_RESOURCE_MEMORY_MAPPED_IO;
   } else if (MemoryMapEntry->Base == AcpiBoardInfo->PcieBaseAddress) {
     //
-    // MMCONF is always MMIO
+    // MMCONF must appear as "reserved" in the UEFI memory map (and thus in
+    // Linux's e820) so that Linux's is_mmconf_reserved() check succeeds and
+    // PCIe ExtendedConfig space can be accessed via MMCONFIG.  A plain MMIO
+    // resource is not published in GetMemoryMap() output unless it also has
+    // EFI_MEMORY_RUNTIME attributes (see MdeModulePkg/Core/Dxe/Mem/Page.c),
+    // so use MEMORY_RESERVED here instead of MEMORY_MAPPED_IO.
     //
-    Type = EFI_RESOURCE_MEMORY_MAPPED_IO;
+    Type = EFI_RESOURCE_MEMORY_RESERVED;
   } else if (MemoryMapEntry->Base < mTopOfLowerUsableDram) {
     //
     // It's in DRAM and thus must be reserved
