@@ -511,11 +511,32 @@ BuildGenericHob (
 
   PhysicalAddressBits = ArchGetPhysicalAddressBits ();
   //
-  // Limit to 40 bits (1TB) to reduce page table size.
-  // Some CPUs report 46+ bits, causing 65000+ pages for page tables.
+  // Limit to 46 bits (64 TiB) when 1 GiB pages are supported — required
+  // so EC2 bare metal PCIe BARs (up to ~36 TiB) are inside the GCD map.
+  // With 1 GiB leaf pages the identity map stays tiny (~1 MiB).  Fall
+  // back to 40 bits (1 TiB) when the CPU does not support 1 GiB pages,
+  // otherwise 2 MiB leaves blow up page tables to 256+ MiB and run out
+  // of HOB memory during DxeIpl.
   //
-  if (PhysicalAddressBits > 40) {
-    PhysicalAddressBits = 40;
+  {
+    UINT32  CpuidEax, CpuidEdx;
+    BOOLEAN Page1GSupport = FALSE;
+    AsmCpuid (0x80000000, &CpuidEax, NULL, NULL, NULL);
+    if (CpuidEax >= 0x80000001) {
+      AsmCpuid (0x80000001, NULL, NULL, NULL, &CpuidEdx);
+      if ((CpuidEdx & BIT26) != 0) {
+        Page1GSupport = TRUE;
+      }
+    }
+    if (Page1GSupport) {
+      if (PhysicalAddressBits > 46) {
+        PhysicalAddressBits = 46;
+      }
+    } else {
+      if (PhysicalAddressBits > 40) {
+        PhysicalAddressBits = 40;
+      }
+    }
   }
   BuildCpuHob (PhysicalAddressBits, 16);
 
