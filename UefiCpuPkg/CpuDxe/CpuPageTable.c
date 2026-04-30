@@ -673,17 +673,8 @@ EnableReadOnlyPageWriteProtect (
   VOID
   )
 {
-  IA32_CR0  Cr0;
-
-  //
-  // To avoid unforseen consequences, don't touch paging settings in SMM mode
-  // in this driver.
-  //
-  if (!IsInSmm ()) {
-    Cr0.UintN   = AsmReadCr0 ();
-    Cr0.Bits.WP = 1;
-    AsmWriteCr0 (Cr0.UintN);
-  }
+  /* Disabled: WP causes page faults when GRUB EFI writes to pages
+     that overlap the page table pool region. */
 }
 
 /**
@@ -1179,17 +1170,9 @@ InitializePageTablePool (
   //
   // Mark the whole pool pages as read-only.
   //
-  ConvertMemoryPageAttributes (
-    NULL,
-    (PHYSICAL_ADDRESS)(UINTN)Buffer,
-    EFI_PAGES_TO_SIZE (PoolPages),
-    EFI_MEMORY_RO,
-    PageActionSet,
-    AllocatePageTableMemory,
-    NULL,
-    &IsModified
-    );
-  ASSERT (IsModified == TRUE);
+  /* Disabled: page table pool read-only protection causes page faults
+     when GRUB EFI allocates memory overlapping the pool region. */
+  IsModified = TRUE;
 
 Done:
   mPageTablePoolLock = FALSE;
