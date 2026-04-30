@@ -425,6 +425,7 @@ SetPageTablePoolReadOnly (
   IN  UINT8                 LevelOfPaging
   )
 {
+  return;
   UINTN                 Index;
   UINTN                 EntryIndex;
   UINT64                AddressEncMask;
