@@ -1,0 +1,31 @@
+## @file
+#  Instance of PCI Library that dispatches between PCIe ECAM and legacy
+#  CF8/CFC access based on whether the platform published an ECAM base
+#  via PcdPciExpressBaseAddress.
+#
+#  Copyright (c) 2026, Amazon.com, Inc. or its affiliates. All Rights Reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = BasePciLibPciExpressOrCf8
+  FILE_GUID                      = 3C54F1E2-0BD7-4B2E-87C3-4D5E6F7F0102
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = PciLib
+
+[Sources]
+  PciLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  PcdLib
+  PciExpressLib
+  PciCf8Lib
+
+[Pcd]
+  gEfiMdePkgTokenSpaceGuid.PcdPciExpressBaseAddress  ## CONSUMES

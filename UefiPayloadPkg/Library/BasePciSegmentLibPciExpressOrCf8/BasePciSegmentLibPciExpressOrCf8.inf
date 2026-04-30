@@ -1,0 +1,30 @@
+## @file
+#  PCI Segment Library instance that dispatches between PCIe ECAM and
+#  legacy CF8/CFC port access depending on whether PcdPciExpressBaseAddress
+#  (via PciSegmentInfoLib) advertises a non-zero ECAM base.
+#
+#  Copyright (c) 2026, Amazon.com, Inc. or its affiliates. All Rights Reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = BasePciSegmentLibPciExpressOrCf8
+  FILE_GUID                      = 8DF0C2AB-4C1B-4E12-93F6-8B3C5D6E7F01
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = PciSegmentLib
+
+[Sources]
+  PciSegmentLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  IoLib
+  PcdLib
+  PciCf8Lib
+  PciSegmentInfoLib
