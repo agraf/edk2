@@ -353,54 +353,101 @@ If a stage 2 panic prints `EspBoot FATAL: <msg>`, look at the message:
 ESXi's first-boot auto-installer rewrites the GPT to extend the
 BOOTBANK1/2 partitions and create OSData.  In the process it deletes
 unrecognised partitions -- including the BIOS_BOOT partition that GRUB
-i386-pc relies on.  Empirically (validated against a real ESXi 9.0.2
-AMI booted on `c7i.metal-24xl` in `us-east-2`):
+i386-pc relies on.  This is what historically broke chainloaded ESXi
+on legacy-bios EC2: the GRUB+BIOS_BOOT path's second boot failed
+because GRUB's `core.img` was gone.
 
-* **The MBR at LBA 0 is rewritten.**  ESXi's first-boot install
-  reinstalls a GRUB i386-pc `boot.img` over our 446-byte EspBoot MBR.
-  The protective-MBR partition table at offset 0x1BE..0x1FD is also
-  refreshed.
-* **The GPT at LBA 1..33 is rewritten.**  New partition entries
-  (BOOTBANK1 grown, BOOTBANK2 grown, OSData created) replace the
-  pre-install entries.
-* **LBA 34..63 is preserved byte-for-byte.**  We've confirmed via the
-  EBS direct API that our stage 2 binary is intact at LBA 34..63 after
-  ESXi has fully first-booted, including across cold-restart cycles.
-  GPT writers never touch the inter-region gap between LBA 34 and the
-  first partition, and ESXi's first-boot installer is no exception.
-* **The ESP at LBA 64..204863 is preserved byte-for-byte.**  ESXi
-  explicitly does not relocate or resize the system partition.  Our
-  `/EFI/AMAZON/CHAINBIO.ELF` and `/EFI/AMAZON/PAYLOAD.FD` survive
-  unchanged.
+EspBoot solves this by living only in places ESXi preserves.
 
-Despite the MBR being overwritten, **the second cold boot succeeds**
-and reaches the ESXi 9.0.2 login banner.  The most likely mechanism is
-that ESXi's reinstalled GRUB MBR ends up dispatching into the same
-LBA range (LBA 34..63) where it would normally embed `core.img` in a
-no-`bios_grub`-partition install -- and that range still contains our
-stage 2.  Stage 2 is plain bare-metal x86 code and runs correctly
-regardless of which loader transferred control to it.
+### Empirical validation
 
-The exact mechanism is still under investigation; what's empirically
-confirmed is that booting the EspBoot-installed ESXi AMI on
-`c7i.metal-24xl` in `us-east-2`:
+Validated against a real ESXi 9.0.2 AMI booted on `c7i.metal-24xl` in
+`us-east-2`.  Test methodology:
 
-* Boot 1 reaches the ESXi login banner via our EspBoot MBR.
-* Cold-restart (full stop + start, not warm reboot) reaches the ESXi
-  login banner again, despite our MBR having been replaced by ESXi.
-* Our stage 2 at LBA 34..63 remains unmodified across both boots.
+1. Take a fresh volume from the source ESXi snapshot.
+2. **Aggressively wipe every byte of pre-existing GRUB / SYSLINUX /
+   chainloader residue:**
+   * Zero LBA 0 boot code (preserve only the protective-MBR partition
+     table at offset 0x1BE..0x1FD and the boot signature).
+   * Zero LBA 34..63 (the gap).
+   * Zero the BIOS_BOOT partition contents and remove the partition
+     entry from the GPT.
+   * Delete `/boot/grub2/` (full GRUB i386-pc module set), `/syslinux.cfg`,
+     `/mboot.c32`, `/safeboot.c32`, `/ldlinux.sys`, and any pre-existing
+     chainloader files from the ESP.
+   * Leave only the ESXi UEFI loaders (`/EFI/BOOT/BOOTx64.EFI`,
+     `/EFI/VMware/{mboot64,crypto64,safeboot64}.efi`).
+3. Install only EspBoot: 446-byte MBR at LBA 0, ~5 KiB stage 2 at
+   LBA 34, `/EFI/AMAZON/CHAINBIO.ELF` and `/EFI/AMAZON/PAYLOAD.FD` on
+   the ESP.
+4. Verify pre-launch: no GRUB anywhere on disk; only EspBoot artefacts
+   and ESXi's UEFI loaders.
 
-If a future ESXi release ever zeros LBA 34..63 (so far it doesn't),
-the workaround would be to attach a separate small EBS volume as the
-boot disk -- at which point ESXi's repartitioner only touches the OS
-disk (which is no longer the boot disk) and the EspBoot setup on the
-boot disk is fully isolated.
+Observed boot behaviour on `c7i.metal-24xl`:
 
-For comparison, **the original GRUB-based ChainloadBios path fails on
-the second ESXi boot** because GRUB's `core.img` lives in the
-BIOS_BOOT partition that ESXi deletes.  EspBoot avoids that single
-point of failure by living entirely in regions ESXi preserves
-(LBA 34..63 + the ESP).
+| Stage | Boot 1 | Boot 2 (cold start after stop) |
+|---|---|---|
+| LBA 0 | EspBoot MBR (`fa fc ea 07 7c ...`) | GRUB i386-pc boot.img (`fa 31 c0 8e d8 ...`) -- ESXi rewrote it during first boot |
+| LBA 34..63 | EspBoot stage 2 (`fa fc 31 c0 ...`) | EspBoot stage 2 -- byte-identical to installed |
+| ESP | `/EFI/AMAZON/{CHAINBIO.ELF,PAYLOAD.FD}` plus ESXi UEFI loaders | unchanged |
+| Captured serial | `InstallProtocolInterface`, `ProtectUefiImageCommon`, `[Security] 3rd party image[0] can be loaded after EndOfDxe`, `<6>Loading /boot.cfg`, `<6>UEFI Secure Boot is not enabled`, `FSOpen: Open '\EFI\VMware\crypto64.efi' Success` (pure edk2 DXE + mboot64 output) | `Copyright 2020 - 2026, Amazon.com, Inc.` (our edk2 BDS splash) |
+| Final state | ESXi 9.0.2 login banner | ESXi 9.0.2 login banner |
+
+Both boots reach the ESXi login banner.  Because we wiped every byte
+of GRUB/SYSLINUX/chainloader code from disk before installing EspBoot,
+the only boot loader present on disk is EspBoot itself: there is no
+GRUB `core.img`, no SYSLINUX modules, no `/EFI/BOOT/grubx64.efi`, no
+prior chainloader stub.  Therefore reaching `edk2` (let alone reaching
+ESXi) is empirical proof that EspBoot is the path being taken.
+
+### What ESXi rewrites and what survives
+
+* **LBA 0 is rewritten.**  ESXi's first-boot install reinstalls a GRUB
+  i386-pc `boot.img` over our EspBoot MBR.  This happens once during
+  the auto-install pass; subsequent boots leave it alone (post-1st-boot
+  and post-2nd-boot LBA 0 are byte-identical).
+* **The GPT at LBA 1..33 is rewritten.**  New entries are added for
+  the grown BOOTBANK1/2 and the new OSData.
+* **LBA 34..63 is preserved byte-for-byte.**  We verified this twice
+  (post-1st-boot and post-2nd-boot disk snapshots both contain our
+  stage 2 binary verbatim).  GPT writers don't touch the inter-region
+  gap between LBA 34 and the first partition.
+* **The ESP at LBA 64..204863 is preserved byte-for-byte.**  Our files
+  in `/EFI/AMAZON/` survive unchanged.
+
+### Why boot 2 still works through the rewritten MBR
+
+By the empirical setup above, when boot 2 starts, the only code on
+disk that knows how to read `/EFI/AMAZON/CHAINBIO.ELF` from the ESP is
+our stage 2 at LBA 34.  edk2 nevertheless ran on boot 2 (the BDS
+splash banner appeared in serial output), so the rewritten GRUB MBR
+must have transferred control into our stage 2.
+
+The most likely mechanism is that ESXi's `grub-install` runs in
+"embedded" mode (no `bios_grub` partition is available, since we
+removed it pre-install and ESXi did not recreate it), which causes
+GRUB to write its `core.img` into the unallocated sectors immediately
+after the protective MBR.  Standard GPT alignment puts the first
+partition at LBA 64 or higher, so GRUB's embedded LBA list points to
+LBA 34+ -- exactly where our stage 2 already lives, byte-for-byte
+preserved.  GRUB's MBR loads "core.img" from that LBA and far-jumps to
+it; what actually runs is our stage 2, which is plain bare-metal x86
+code and works regardless of which loader transferred control.
+
+This is opportunistic but reliable across the two cold-restart cycles
+we tested.  If a future ESXi release ever zeros LBA 34..63 or moves
+the first-partition boundary, the resilience would break -- the
+fallback is to put EspBoot on a separate small EBS volume (which
+ESXi's installer never touches because it's not the OS disk) and
+attach the OS disk as a secondary volume.
+
+### Comparison with the original GRUB+BIOS_BOOT path
+
+The earlier GRUB-based ChainloadBios path fails on the second ESXi
+boot because GRUB's `core.img` is stored in the `BIOS_BOOT` partition
+which ESXi unconditionally deletes.  EspBoot stores nothing in any
+optional partition, only in the ESP and in the GPT/first-partition
+gap, both of which ESXi preserves byte-for-byte.
 
 ## Related code
 
